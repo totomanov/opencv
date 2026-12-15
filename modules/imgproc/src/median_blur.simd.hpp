@@ -696,7 +696,9 @@ struct Joint2Kernel<5, VecOp>
         return b5;
     }
 
-#if CV_SIMD && !CV_SIMD_SCALABLE
+    // Restrict reuse to 128-bit NEON and SSE. Wider vectors increase the
+    // sorted tile footprint and regressed some 16-bit cases on AVX2.
+#if CV_SIMD && CV_SIMD_WIDTH == 16 && (CV_NEON || CV_SSE2)
     // Pair and middle-six networks from SortForge, Joint4_5x5_L125_D14_ops182.
     static CV_ALWAYS_INLINE void mergeRows(VecOp& vop, const T* rows, VT* p)
     {
@@ -869,7 +871,7 @@ static CV_ALWAYS_INLINE void sortRow(
         Joint2Kernel<K, VecOp>::sortRun(vop, row, j, cn, dst, nlanes);
 }
 
-#if CV_SIMD && !CV_SIMD_SCALABLE
+#if CV_SIMD && CV_SIMD_WIDTH == 16 && (CV_NEON || CV_SSE2)
 template<class VecOp>
 static void medianBlur5x5_ReusePairs(const typename VecOp::value_type* src, int sstep,
                                    typename VecOp::value_type* dst, int dstep,
@@ -1112,7 +1114,7 @@ medianBlur_SortNet( const Mat& _src, Mat& _dst, int m )
         const int nlanes5 = VTraits<typename VecOp::arg_type>::vlanes();
         if (src != dst && size.width >= nlanes5)
         {
-#if CV_SIMD && !CV_SIMD_SCALABLE
+#if CV_SIMD && CV_SIMD_WIDTH == 16 && (CV_NEON || CV_SSE2)
             // Keep the ring buffer for narrow images and preserve floating-point ordering.
             if constexpr (!std::is_floating_point<T>::value)
             {
