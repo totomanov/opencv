@@ -1104,6 +1104,30 @@ TEST(Imgproc_MedianBlur, sortnet_exact_all_depths_and_shapes)
     }
 }
 
+TEST(Imgproc_MedianBlur, median5x5_inplace_tile_boundaries)
+{
+    const int heights[] = { 63, 64, 65, 66, 127, 128, 129 };
+    const int depths[] = { CV_8U, CV_16U, CV_16S };
+    for (int depth : depths)
+    {
+        for (int h : heights)
+        {
+            Mat storage(h + 4, 41, CV_MAKETYPE(depth, 3));
+            cv::theRNG().fill(storage, RNG::UNIFORM, depth == CV_16S ? -32768 : 0,
+                              depth == CV_8U ? 256 : depth == CV_16U ? 65536 : 32768);
+            Rect roi(3, 2, 33, h);
+            Mat image = storage(roi), expected = storage.clone(), ref;
+            if (depth == CV_8U) medianBlurReference<uchar>(image, ref, 5);
+            else if (depth == CV_16U) medianBlurReference<ushort>(image, ref, 5);
+            else medianBlurReference<short>(image, ref, 5);
+            ref.copyTo(expected(roi));
+            medianBlur(image, image, 5);
+            ASSERT_EQ(0.0, cvtest::norm(storage, expected, NORM_INF))
+                << "depth=" << depth << " height=" << h;
+        }
+    }
+}
+
 template<typename T>
 static void testMedianBlurZeroOne(int depth)
 {

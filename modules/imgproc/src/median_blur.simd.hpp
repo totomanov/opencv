@@ -42,6 +42,32 @@
 //
 //M*/
 
+/* The 5x5 pair merge and middle-six networks are adapted from SortForge.
+ * https://github.com/totomanov/sortforge/tree/9399aec276c44d87ee8361e077ae47ec67d6c49b/experimental/records/window
+ *
+ * MIT License
+ *
+ * Copyright (c) 2026 totomanov
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
+ */
+
 #include "precomp.hpp"
 
 #include <vector>
@@ -670,6 +696,56 @@ struct Joint2Kernel<5, VecOp>
         return b5;
     }
 
+#if CV_SIMD && !CV_SIMD_SCALABLE
+    // Pair and middle-six networks from SortForge, Joint4_5x5_L125_D14_ops182.
+    static CV_ALWAYS_INLINE void mergeRows(VecOp& vop, const T* rows, VT* p)
+    {
+        const int nlanes = VTraits<VT>::vlanes();
+        for (int i = 0; i < 10; ++i)
+            p[i] = vop.load(rows + i * nlanes);
+        vop(p[0], p[5]); vop(p[1], p[6]); vop(p[2], p[7]);
+        vop(p[3], p[8]); vop(p[4], p[9]); vop(p[2], p[5]);
+        vop(p[3], p[6]); vop(p[4], p[7]); vop(p[1], p[2]);
+        vop(p[4], p[5]); vop(p[7], p[8]); vop(p[3], p[4]);
+        vop(p[5], p[6]);
+    }
+
+    // Output rows y and y+1 share four sorted runs. The second pair of runs
+    // becomes the first pair at y+2, including across groups of four outputs.
+    static inline void filterStrip(VecOp& vop, const T* rows, int count, T* dst, int dstep)
+    {
+        const int nlanes = VTraits<VT>::vlanes();
+        const int stride = 5 * nlanes;
+        VT carry[10];
+        mergeRows(vop, rows + stride, carry);
+        for (int y = 0; y < count; y += 2)
+        {
+            const T* window = rows + y * stride;
+            VT c[20];
+            for (int i = 0; i < 10; ++i)
+                c[i] = carry[i];
+            mergeRows(vop, window + 3 * stride, carry);
+            for (int i = 0; i < 10; ++i)
+                c[i + 10] = carry[i];
+
+            // Retain ranks 8 to 13 of the 20 shared values. The fifth
+            // run can displace the median by at most five ranks.
+            vop.maxOnly(c[1], c[15]); vop.maxOnly(c[2], c[14]); vop.maxOnly(c[3], c[13]);
+            vop.minOnly(c[4], c[18]); vop.minOnly(c[5], c[19]); vop.minOnly(c[6], c[16]);
+            vop.minOnly(c[7], c[17]); vop.maxOnly(c[4], c[12]); vop.maxOnly(c[5], c[11]);
+            vop.maxOnly(c[6], c[10]); vop(c[7], c[13]); vop.minOnly(c[8], c[14]);
+            vop.minOnly(c[9], c[15]); vop(c[8], c[10]); vop(c[9], c[11]);
+            vop.maxOnly(c[0], c[8]); vop(c[7], c[9]); vop(c[10], c[12]);
+            vop.minOnly(c[11], c[13]); vop(c[8], c[10]); vop(c[11], c[12]);
+            vop(c[7], c[8]); vop(c[9], c[10]);
+            T* out = dst + (size_t)y * dstep;
+            vop.store(out, medBranch(vop, c[7], c[8], c[9], c[10], c[11], c[12], window, nlanes));
+            if (y + 1 < count)
+                vop.store(out + dstep, medBranch(vop, c[7], c[8], c[9], c[10], c[11], c[12], window + 5 * stride, nlanes));
+        }
+    }
+#endif
+
     // Compute two adjacent 5x5 output rows by sharing the 4 overlapping sorted rows (runs[1..4]).
     static CV_ALWAYS_INLINE void medJoint2(VecOp& vop, const T* const* runs, int nlanes, T* dst0, T* dst1)
     {
@@ -792,6 +868,37 @@ static CV_ALWAYS_INLINE void sortRow(
     else
         Joint2Kernel<K, VecOp>::sortRun(vop, row, j, cn, dst, nlanes);
 }
+
+#if CV_SIMD && !CV_SIMD_SCALABLE
+template<class VecOp>
+static void medianBlur5x5_ReusePairs(const typename VecOp::value_type* src, int sstep,
+                                   typename VecOp::value_type* dst, int dstep,
+                                   int width_cn, int height, int cn)
+{
+    typedef typename VecOp::value_type T;
+    typedef typename VecOp::arg_type VT;
+    const int nlanes = VTraits<VT>::vlanes();
+    const int MAX_NLANES = VTraits<VT>::max_nlanes;
+    const int Y_TILE = 64;
+    T sorted[(Y_TILE + 4) * 5 * MAX_NLANES];
+    AutoBuffer<T, MAX_NLANES + 16> pad((size_t)nlanes + (size_t)cn * 4);
+    VecOp vop;
+    for (int y0 = 0; y0 < height; y0 += Y_TILE)
+    {
+        const int count = std::min(Y_TILE, height - y0);
+        for (int j = 0; ; j += nlanes)
+        {
+            j = std::min(j, width_cn - nlanes);
+            const bool border = j < cn * 2 || j + nlanes > width_cn - cn * 2;
+            for (int r = 0; r < count + 4; ++r)
+                sortRow<5>(vop, src, sstep, std::max(0, std::min(y0 + r - 2, height - 1)),
+                           j, width_cn, cn, border, pad.data(), sorted + r * 5 * nlanes, nlanes);
+            Joint2Kernel<5, VecOp>::filterStrip(vop, sorted, count, dst + (size_t)y0 * dstep + j, dstep);
+            if (j == width_cn - nlanes) break;
+        }
+    }
+}
+#endif
 
 template<int K, class VecOp>
 static void medianBlur_Joint2_SIMD(const typename VecOp::value_type* src, int sstep, typename VecOp::value_type* dst, int dstep, int width_cn, int height, int cn)
@@ -1005,6 +1112,17 @@ medianBlur_SortNet( const Mat& _src, Mat& _dst, int m )
         const int nlanes5 = VTraits<typename VecOp::arg_type>::vlanes();
         if (src != dst && size.width >= nlanes5)
         {
+#if CV_SIMD && !CV_SIMD_SCALABLE
+            // Keep the ring buffer for narrow images and preserve floating-point ordering.
+            if constexpr (!std::is_floating_point<T>::value)
+            {
+                if (size.width >= 4 * nlanes5)
+                {
+                    medianBlur5x5_ReusePairs<VecOp>(src, sstep, dst, dstep, size.width, size.height, cn);
+                    return;
+                }
+            }
+#endif
             medianBlur_Joint2_SIMD<5, VecOp>(src, sstep, dst, dstep, size.width, size.height, cn);
             return;
         }
