@@ -1112,10 +1112,10 @@ TEST(Imgproc_MedianBlur, median5x5_inplace_tile_boundaries)
     {
         for (int h : heights)
         {
-            Mat storage(h + 4, 41, CV_MAKETYPE(depth, 3));
+            Mat storage(h + 4, 97, CV_MAKETYPE(depth, 3));
             cv::theRNG().fill(storage, RNG::UNIFORM, depth == CV_16S ? -32768 : 0,
                               depth == CV_8U ? 256 : depth == CV_16U ? 65536 : 32768);
-            Rect roi(3, 2, 33, h);
+            Rect roi(3, 2, 89, h);
             Mat image = storage(roi), expected = storage.clone(), ref;
             if (depth == CV_8U) medianBlurReference<uchar>(image, ref, 5);
             else if (depth == CV_16U) medianBlurReference<ushort>(image, ref, 5);

@@ -33,6 +33,28 @@ PERF_TEST_P(Size_MatType_kSize, medianBlur,
     SANITY_CHECK(dst);
 }
 
+PERF_TEST_P(Size_MatType_kSize, medianBlur_5x5_inplace,
+            testing::Combine(testing::Values(sz720p, sz1080p),
+                             testing::Values(CV_8UC1, CV_8UC3, CV_16UC1, CV_16SC1),
+                             testing::Values(5)))
+{
+    const Size size = get<0>(GetParam());
+    const int type = get<1>(GetParam());
+    const int ksize = get<2>(GetParam());
+    Mat src(size, type), dst(size, type);
+    declare.in(src, WARMUP_RNG).out(dst);
+
+    while (next())
+    {
+        src.copyTo(dst);
+        startTimer();
+        medianBlur(dst, dst, ksize);
+        stopTimer();
+    }
+
+    SANITY_CHECK_NOTHING();
+}
+
 PERF_TEST_P(Size_MatType_kSize, medianBlur_7x7,
             testing::Combine(
                 testing::Values(szODD, szQVGA, szVGA, sz720p),
