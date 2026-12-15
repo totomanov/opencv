@@ -20,6 +20,8 @@ ocv_add_dispatched_file(resize SSE4_1 AVX2 LASX)
 
 ocv_define_module(imgproc opencv_core opencv_geometry WRAP java objc python js)
 
+ocv_install_3rdparty_licenses(sortforge 3rdparty/sortforge/LICENSE)
+
 ocv_module_include_directories(opencv_imgproc ${ZLIB_INCLUDE_DIRS})
 
 if(HAVE_IPP)

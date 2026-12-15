@@ -42,32 +42,6 @@
 //
 //M*/
 
-/* The 5x5 pair merge and middle-six networks are adapted from SortForge.
- * https://github.com/totomanov/sortforge/tree/9399aec276c44d87ee8361e077ae47ec67d6c49b/experimental/records/window
- *
- * MIT License
- *
- * Copyright (c) 2026 totomanov
- *
- * Permission is hereby granted, free of charge, to any person obtaining a copy
- * of this software and associated documentation files (the "Software"), to deal
- * in the Software without restriction, including without limitation the rights
- * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
- * copies of the Software, and to permit persons to whom the Software is
- * furnished to do so, subject to the following conditions:
- *
- * The above copyright notice and this permission notice shall be included in all
- * copies or substantial portions of the Software.
- *
- * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
- * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
- * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
- * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
- * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
- * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
- * SOFTWARE.
- */
-
 #include "precomp.hpp"
 
 #include <vector>
@@ -699,7 +673,7 @@ struct Joint2Kernel<5, VecOp>
     // Restrict reuse to 128-bit NEON and SSE. Wider vectors increase the
     // sorted tile footprint and regressed some 16-bit cases on AVX2.
 #if CV_SIMD && CV_SIMD_WIDTH == 16 && (CV_NEON || CV_SSE2)
-    // Pair and middle-six networks from SortForge, Joint4_5x5_L125_D14_ops182.
+    // SortForge Joint4_5x5_L125_D14_ops182 (MIT). See ../3rdparty/sortforge/LICENSE.
     static CV_ALWAYS_INLINE void mergeRows(VecOp& vop, const T* rows, VT* p)
     {
         const int nlanes = VTraits<VT>::vlanes();
